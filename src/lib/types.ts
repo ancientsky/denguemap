@@ -51,7 +51,8 @@ export interface Summary {
   last14: LI;
   last30: LI;
   prevYtd: LI;
-  byCounty: Record<string, LI>;
+  /** Only counties with cases (YTD or last 30 days); a missing county means zero. last14/last30 absent in older files. */
+  byCounty: Record<string, LI & { last14?: LI; last30?: LI }>;
   topTowns14: [string, number, number][];
 }
 

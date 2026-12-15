@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateCases, validateClusters, validateManifest, validateNotices, validateVector, ValidationError } from '../../src/lib/validate';
+import { validateCases, validateClusters, validateManifest, validateNotices, validateSummary, validateVector, ValidationError } from '../../src/lib/validate';
 import { casesShortfalls, importedShortfall, shortfallYears, sourceState } from '../../src/lib/warnings';
 
 const manifest = {
@@ -88,5 +88,25 @@ describe('other validators', () => {
     expect(v.villages).toHaveLength(1);
     expect(v.villages[0]![6]).toBe(0);
     expect(v.villages[0]![7]).toEqual([[3, null, 60, null], [0, null, null, null]]);
+  });
+});
+
+describe('validateSummary byCounty', () => {
+  const base = { asOf: '2026-10-16', ytd: {}, last7: {}, last14: {}, last30: {}, prevYtd: {}, topTowns14: [] };
+  it('accepts the old format without last14/last30', () => {
+    const s = validateSummary({ ...base, byCounty: { '64000': { local: 10, imported: 1 } } });
+    expect(s.byCounty).toEqual({ '64000': { local: 10, imported: 1 } });
+  });
+  it('accepts the new format, including YTD 0 with last30 > 0 (January)', () => {
+    const s = validateSummary({
+      ...base,
+      byCounty: { '64000': { local: 0, imported: 0, last14: { local: 2, imported: 0 }, last30: { local: 2, imported: 1 } }, bad: { local: 1 } },
+    });
+    expect(s.byCounty).toEqual({ '64000': { local: 0, imported: 0, last14: { local: 2, imported: 0 }, last30: { local: 2, imported: 1 } } });
+  });
+  it('ignores malformed windows', () => {
+    const s = validateSummary({ ...base, byCounty: { '64000': { local: 1, imported: 0, last14: 5, last30: { local: -3, imported: 'x' } } } });
+    expect(s.byCounty['64000'].last14).toBeUndefined();
+    expect(s.byCounty['64000'].last30).toEqual({ local: 0, imported: 0 });
   });
 });

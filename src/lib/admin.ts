@@ -1,6 +1,7 @@
 // Administrative boundaries (geo/admin.topo.json) → lookups + GeoJSON, built once.
 import { feature, mesh } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
+import { COUNTY_CODES } from './counties';
 import { loadAdminTopo } from './data';
 import { bboxOf, type BBox } from './geo';
 
@@ -26,7 +27,7 @@ export interface Admin {
 }
 
 // Conventional north-to-south ordering used by Taiwan government lists.
-const ORDER = ['63000', '65000', '68000', '66000', '67000', '64000', '10017', '10018', '10004', '10005', '10007', '10008', '10009', '10020', '10010', '10013', '10002', '10015', '10014', '10016', '09020', '09007'];
+const ORDER: readonly string[] = COUNTY_CODES;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 40) : '');
 

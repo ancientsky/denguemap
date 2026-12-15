@@ -124,8 +124,35 @@ describe('buildCasesOutputs: trend + summary', () => {
     expect(summary.last30).toEqual({ local: 2 + 1 + 1, imported: 1 });
     // last year same period: 2025-01-01..2025-10-16 (the 10-17 point excluded)
     expect(summary.prevYtd).toEqual({ local: 4, imported: 2 });
-    expect(summary.byCounty).toEqual({ '63000': { local: 0, imported: 3 }, '64000': { local: 10, imported: 1 } });
+    const z = { local: 0, imported: 0 };
+    expect(summary.byCounty).toEqual({
+      '63000': { local: 0, imported: 3, last14: z, last30: z },
+      '64000': { local: 10, imported: 1, last14: { local: 3, imported: 0 }, last30: { local: 3, imported: 1 } },
+    });
     expect(summary.topTowns14).toEqual([['64000090', 3, 0]]);
+  });
+
+  it('county last14/last30 invariants', () => {
+    for (const c of Object.values(summary.byCounty)) {
+      for (const k of ['local', 'imported']) expect(c.last14[k]).toBeLessThanOrEqual(c.last30[k]);
+    }
+    for (const w of ['last14', 'last30']) for (const k of ['local', 'imported']) {
+      const sum = Object.values(summary.byCounty).reduce((a, c) => a + c[w][k], 0);
+      expect(sum).toBeLessThanOrEqual(summary[w][k]); // the no-town case is in no county
+    }
+  });
+
+  it('early January: last-30 crosses the year boundary, county listed with YTD 0', () => {
+    const by = new Map();
+    for (let y = 1998; y <= 2027; y++) by.set(y, []);
+    by.get(2026).push(R('2026-12-25', 120.3, 22.6, 0, 2), R('2026-10-01', 121.5, 25, 0, 4));
+    by.get(2027).push(R('2027-01-02', 121.5, 25, 1, 1));
+    const s = JSON.parse(buildCasesOutputs(by, locate, '2027-01-03').files['summary.json']);
+    expect(s.ytd).toEqual({ local: 0, imported: 1 });
+    expect(s.byCounty).toEqual({
+      '63000': { local: 0, imported: 1, last14: { local: 0, imported: 1 }, last30: { local: 0, imported: 1 } },
+      '64000': { local: 0, imported: 0, last14: { local: 2, imported: 0 }, last30: { local: 2, imported: 0 } },
+    });
   });
 
   it('is byte-identical for identical input', () => {
