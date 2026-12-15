@@ -158,8 +158,13 @@ export function buildTrendAndSummary(rowsByYear, locateTown, todayIso, townName)
   const zero = () => ({ local: 0, imported: 0 });
   const ytd = zero(), prevYtd = zero();
   const last = { 7: zero(), 14: zero(), 30: zero() };
-  /** @type {Map<string, {local:number, imported:number}>} */
+  /** @type {Map<string, {local:number, imported:number, last14:{local:number, imported:number}, last30:{local:number, imported:number}}>} */
   const byCounty = new Map();
+  const countyEntry = (/** @type {string} */ cc) => {
+    let b = byCounty.get(cc);
+    if (!b) { b = { local: 0, imported: 0, last14: zero(), last30: zero() }; byCounty.set(cc, b); }
+    return b;
+  };
   /** @type {Map<string, {local:number, imported:number}>} */
   const towns14 = new Map();
   let latestOnset = '';
@@ -181,11 +186,13 @@ export function buildTrendAndSummary(rowsByYear, locateTown, todayIso, townName)
       }
       if (di >= yStart && di <= todayDays) {
         ytd[key] += r.count;
-        if (cc) {
-          const b = byCounty.get(cc) ?? zero();
-          b[key] += r.count;
-          byCounty.set(cc, b);
-        }
+        if (cc) countyEntry(cc)[key] += r.count;
+      }
+      // Same windows as the national last14/last30; a county with only last-30 cases (early January) is listed with YTD 0.
+      if (cc && di > todayDays - 30 && di <= todayDays) {
+        const b = countyEntry(cc);
+        b.last30[key] += r.count;
+        if (di > todayDays - 14) b.last14[key] += r.count;
       }
       if (di >= pyStart && di <= pyEnd) prevYtd[key] += r.count;
       for (const w of /** @type {const} */ ([7, 14, 30])) if (di > todayDays - w && di <= todayDays) last[w][key] += r.count;

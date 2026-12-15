@@ -89,12 +89,24 @@ TopoJSON（由 taiwan-atlas `towns-10t.json` 精簡、量化），兩個 object�
   "last14":{ "local": 1, "imported": 12 },
   "last30":{ "local": 3, "imported": 33 },
   "prevYtd": { "local": 20, "imported": 160 },        // 去年同期（1/1 到去年同月同日）；year 於 1/1 切換，ytd 可為 0，last7/14/30 跨年計算
-  "byCounty": { "64000": { "local": 10, "imported": 32 } },   // 今年累計
+  "byCounty": { "64000": { "local": 10, "imported": 32,
+                           "last14": { "local": 1, "imported": 4 },
+                           "last30": { "local": 3, "imported": 9 } } },   // local/imported 為今年累計；last14/last30 為該縣市近 14/30 天
   "topTowns14": [["64000090", 2, 0]],                 // 近 14 天 [townCode, local, imported]，依 local 遞減，最多 20
   "townNames": { "64000090": { "county": "64000", "countyZh": "高雄市", "countyEn": "Kaohsiung City", "zh": "前鎮區", "en": "Qianzhen District" } }
                                                       // topTowns14 中各鄉鎮的名稱（內政部名稱，臺字；英文來自 taiwan-atlas），供外部網站（如新官網疫情小卡）不需代碼表即可顯示
 }
 ```
+
+### byCounty 欄位說明
+
+- `local`、`imported`：該縣市今年累計（1/1 至 `asOf`）。
+- `last14`、`last30`：該縣市近 14、30 天病例數，窗口定義與全國 `last14`、`last30` 完全相同（發病日 > `asOf` 往前 N 天，且 ≤ `asOf`），可跨年。舊版檔案可能沒有這兩個欄位，讀取端請視為「未提供」。
+- **`byCounty` 只列出有病例的縣市**：今年累計有病例，或近 30 天有病例者。沒有出現的縣市，讀取端一律視為 0（例如新官網原型對缺席的縣市顯示「今年尚無通報病例」）。
+- 每年 1 月初，近 30 天會包含去年底的病例，因此可能出現 `local`、`imported` 皆為 0，但 `last30` 大於 0 的縣市；這是正常現象，不是資料錯誤。
+- 各縣市 `last14` 不大於 `last30`；各縣市加總不大於全國 `last14`、`last30`，因為無法對應到鄉鎮的病例不屬於任何縣市。
+
+為什麼只列出有病例的縣市，而不是固定列出 22 個縣市？因為這樣檔案較小；對既有讀取端向下相容（舊欄位與舊行為不變，新欄位僅為追加）；而且既有的消費端已經依賴「沒有出現就是沒有病例」這個行為，若改成全列，反而可能改變它們的判斷。
 
 ## imported.json
 

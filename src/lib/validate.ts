@@ -93,8 +93,18 @@ export function validateSummary(v: unknown): Summary {
   const F = 'summary.json';
   need(isObj(v), F, 'not an object');
   need(isISODate(v.asOf), F, 'asOf');
-  const byCounty: Record<string, LI> = {};
-  if (isObj(v.byCounty)) for (const [k, c] of Object.entries(v.byCounty)) if (CODE_RE.test(k)) byCounty[k] = li(c);
+  const byCounty: Summary['byCounty'] = {};
+  if (isObj(v.byCounty)) {
+    for (const [k, c] of Object.entries(v.byCounty)) {
+      if (!CODE_RE.test(k)) continue;
+      const e: Summary['byCounty'][string] = li(c);
+      if (isObj(c)) {
+        if (isObj(c.last14)) e.last14 = li(c.last14);
+        if (isObj(c.last30)) e.last30 = li(c.last30);
+      }
+      byCounty[k] = e;
+    }
+  }
   const topTowns14: [string, number, number][] = [];
   if (Array.isArray(v.topTowns14)) {
     for (const r of v.topTowns14) {

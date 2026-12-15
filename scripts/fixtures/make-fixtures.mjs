@@ -309,7 +309,14 @@ out('trend.json', { start: START, end: TODAY, national: nat, county });
   const sum = (list, pred) => list.reduce((s, r) => { if (pred(r)) s[r[2] ? 'imported' : 'local']++; return s; }, { local: 0, imported: 0 });
   const prevCut = doyOf(`${TODAY_YEAR - 1}${TODAY.slice(4)}`);
   const byCounty = {};
-  for (const [, town, imp] of cur) { if (!town) continue; const k = town.slice(0, 5); byCounty[k] ??= { local: 0, imported: 0 }; byCounty[k][imp ? 'imported' : 'local']++; }
+  for (const [doy, town, imp] of cur) {
+    if (!town) continue;
+    const k = town.slice(0, 5); const t = imp ? 'imported' : 'local';
+    byCounty[k] ??= { local: 0, imported: 0, last14: { local: 0, imported: 0 }, last30: { local: 0, imported: 0 } };
+    byCounty[k][t]++;
+    if (doy > todayDoy - 30) byCounty[k].last30[t]++;
+    if (doy > todayDoy - 14) byCounty[k].last14[t]++;
+  }
   const t14 = new Map();
   for (const [doy, town, imp] of cur) { if (!town || doy <= todayDoy - 14) continue; const v = t14.get(town) || [0, 0]; v[imp]++; t14.set(town, v); }
   const topTowns14 = [...t14.entries()].map(([k, [l, i]]) => [k, l, i]).sort((a, b) => b[1] - a[1] || b[2] - a[2]).slice(0, 20);
@@ -317,7 +324,7 @@ out('trend.json', { start: START, end: TODAY, national: nat, county });
     asOf: TODAY, latestOnset: LATEST_ONSET, year: TODAY_YEAR,
     ytd: sum(cur, () => true),
     last7: sum(cur, (r) => r[0] > todayDoy - 7), last14: sum(cur, (r) => r[0] > todayDoy - 14), last30: sum(cur, (r) => r[0] > todayDoy - 30),
-    prevYtd: sum(prev, (r) => r[0] <= prevCut), byCounty, topTowns14,
+    prevYtd: sum(prev, (r) => r[0] <= prevCut), byCounty: Object.fromEntries(Object.keys(byCounty).sort().map((k) => [k, byCounty[k]])), topTowns14,
   });
 }
 

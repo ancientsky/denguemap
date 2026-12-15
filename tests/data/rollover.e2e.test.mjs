@@ -123,7 +123,9 @@ describe('year rollover: 2027-01-03 (Taiwan)', () => {
       expect(m.latestOnset.startsWith('2026-')).toBe(true);
       const s = await readIn(dir, 'summary.json');
       expect(s).toMatchObject({ asOf: '2027-01-01', year: 2027, ytd: { local: 0, imported: 0 } });
-      expect(s.byCounty).toEqual({});
+      // no YTD cases, but counties with cases in the last 30 days (crossing the year boundary) are listed with YTD 0
+      for (const c of Object.values(s.byCounty)) expect(c).toMatchObject({ local: 0, imported: 0 });
+      expect(Object.values(s.byCounty).some((c) => c.last30.local + c.last30.imported > 0)).toBe(true);
       // frontend: valid empty file; "this year" is a one-day period with no cases
       expect(validateCases(f, 2027)).toEqual({ year: 2027, pts: [], c: [] });
       const fm = validateManifest(m);
