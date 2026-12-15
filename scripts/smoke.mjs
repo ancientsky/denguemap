@@ -5,7 +5,7 @@
 //
 //   npm run build && npm run smoke
 //   SMOKE_ROUTES=map,trends SMOKE_LANGS=zh SMOKE_THEMES=dark SMOKE_DEVICES=mobile npm run smoke
-//   SMOKE_PASSES=embed npm run smoke      (matrix,interact,period,zoom,anim,perf,embed,cls,forecast,alerts — default: all)
+//   SMOKE_PASSES=embed npm run smoke      (matrix,interact,period,zoom,anim,perf,embed,bridge,cls,forecast,alerts — default: all)
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -28,7 +28,7 @@ const DEVICES = {
   mobile: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 const DEVICE_NAMES = list('SMOKE_DEVICES', Object.keys(DEVICES));
-const PASSES = list('SMOKE_PASSES', ['matrix', 'interact', 'period', 'zoom', 'anim', 'perf', 'embed', 'cls', 'forecast', 'alerts']);
+const PASSES = list('SMOKE_PASSES', ['matrix', 'interact', 'period', 'zoom', 'anim', 'perf', 'embed', 'bridge', 'cls', 'forecast', 'alerts']);
 const run = (name) => PASSES.includes(name);
 const ALLOWED = /tiles\.openfreemap\.org/;
 // The notices file is fetched after a view has mounted: leaving the page right away aborts it, which is harmless.
@@ -426,6 +426,163 @@ async function embedPass() {
     await ctx.close();
   }
   console.log('embed pass done');
+}
+
+// ---------------------------------------------------------------------------------------------
+// postMessage bridge (docs/embedding.md §3, src/lib/bridge.ts). The production allowlist holds the real
+// prototype origin, so the host page is served AT https://ancientsky.github.io/new_cdc_prototype/ by route
+// interception (a genuine allowlisted origin; nothing test-only ships). The map runs on a second origin
+// (https://app.test, proxied to the preview server), and https://evil.test plays a foreign host.
+// ---------------------------------------------------------------------------------------------
+async function bridgePass() {
+  const HOST = 'https://ancientsky.github.io/new_cdc_prototype/dengue/';
+  const EVIL = 'https://evil.test/dengue/';
+  const APP = 'https://app.test/denguemap/';
+  const src = `${APP}?embed=1&theme=light&lang=zh#/map`;
+  // The host page as the prototype would write it: listen only to our iframe, record every message.
+  const hostHtml = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>Host</title><body style="margin:0">
+<h1 style="margin:0;padding:16px">CDC prototype (bridge test host)</h1>
+<iframe id="dm" src="${src}" title="登革熱病例地圖" style="display:block;width:900px;height:600px;border:0"></iframe>
+<script>
+  window.__msgs = [];
+  window.__other = [];
+  const frame = document.getElementById('dm');
+  window.addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    if (e.origin === 'https://app.test' && e.data && typeof e.data.type === 'string' && e.data.type.startsWith('denguemap:')) window.__msgs.push(e.data);
+    else window.__other.push({ origin: e.origin, data: e.data });
+  });
+  window.__send = (msg) => frame.contentWindow.postMessage(msg, 'https://app.test');
+</script></body></html>`;
+  const ctx = await embedContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false }, { theme: 'light', lang: 'zh' });
+  await ctx.route('https://app.test/**', async (r) => {
+    const u = new URL(r.request().url());
+    await r.fulfill({ response: await r.fetch({ url: `http://localhost:${PORT}${u.pathname}${u.search}` }) });
+  });
+  await ctx.route('https://ancientsky.github.io/new_cdc_prototype/**', (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: hostHtml }));
+  await ctx.route('https://evil.test/**', (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: hostHtml }));
+  const states = (page) => page.evaluate(() => window.__msgs.filter((m) => m.type === 'denguemap:state'));
+  const heights = (page) => page.evaluate(() => window.__msgs.filter((m) => m.type === 'denguemap:height'));
+  const lastState = async (page) => (await states(page)).at(-1) ?? null;
+  const waitState = (page, pred, label, what) => page.waitForFunction(new Function('m', `return window.__msgs.some((m) => m.type === 'denguemap:state' && (${pred}))`), null, { timeout: 15000 })
+    .then(() => true, () => (failures.push(`[${label}] host never received ${what}`), false));
+  async function open(url, label) {
+    const page = await ctx.newPage();
+    watch(page, () => label);
+    await page.goto(url, { waitUntil: 'load' });
+    let frame;
+    for (let i = 0; i < 200 && !frame; i++) {
+      frame = page.frames().find((f) => f.url().startsWith(APP));
+      if (!frame) await page.waitForTimeout(100);
+    }
+    if (!frame) throw new Error('iframe did not navigate to the map');
+    await mapReady(frame, label);
+    return { page, frame };
+  }
+
+  // a. allowlisted host: initial state, set → county changes without reload, reply; invalid sets ignored.
+  {
+    const label = 'bridge-allowed';
+    try {
+      const { page, frame } = await open(HOST, label);
+      await waitState(page, "m.view === 'map' && m.county === null && m.caseType === 'local'", label, 'the initial state');
+      if ((await states(page)).length !== 1) failures.push(`[${label}] initial state sent ${(await states(page)).length} times`);
+      await frame.evaluate(() => { window.__noReload = 1; });
+      const n0 = (await states(page)).length;
+      await page.evaluate(() => window.__send({ type: 'denguemap:set', county: '64000' }));
+      if (await waitState(page, "m.county === '64000' && m.view === 'map'", label, 'state after set')) {
+        await viewReady(frame, 'map').catch(() => failures.push(`[${label}] map view did not remount after set`));
+        const f = await frame.evaluate(() => ({
+          kept: window.__noReload === 1, hash: location.hash, search: location.search,
+          link: document.querySelector('.embed-open')?.getAttribute('href') ?? '',
+          sel: document.querySelector('select:has(option[value="64000"])')?.value ?? null,
+        }));
+        if (!f.kept) failures.push(`[${label}] the iframe reloaded on set`);
+        if (!/county=64000/.test(f.hash) || !/embed=1/.test(f.search + f.hash)) failures.push(`[${label}] hash did not follow the set: ${f.search}${f.hash}`);
+        if (!/county=64000/.test(f.link) || /embed=1/.test(f.link)) failures.push(`[${label}] open link did not follow the set: ${f.link}`);
+        if (f.sel !== '64000') failures.push(`[${label}] county control shows ${f.sel}`);
+      }
+      // Re-sending the same county still gets a reply (the host learns the state), but changes nothing.
+      const n1 = (await states(page)).length;
+      if (n1 - n0 !== 1) failures.push(`[${label}] expected one state reply for one set, got ${n1 - n0}`);
+      await page.evaluate(() => window.__send({ type: 'denguemap:set', county: '64000' }));
+      await page.waitForFunction((n) => window.__msgs.filter((m) => m.type === 'denguemap:state').length > n, n1, { timeout: 5000 })
+        .catch(() => failures.push(`[${label}] no reply to a repeated set`));
+      // Invalid payloads from the allowlisted parent: silently ignored, no reply.
+      const n2 = (await states(page)).length;
+      for (const bad of [{ type: 'denguemap:set', county: '99999' }, { type: 'denguemap:set', county: '6400' }, { type: 'denguemap:set' }, { type: 'denguemap:set', county: '63000', extra: 1 },
+        { type: 'denguemap:SET', county: '63000' }, 'denguemap:set', JSON.stringify({ type: 'denguemap:set', county: '63000' })]) {
+        await page.evaluate((m) => window.__send(m), bad);
+      }
+      await page.waitForTimeout(800);
+      if ((await states(page)).length !== n2) failures.push(`[${label}] invalid set got a reply`);
+      if (!/county=64000/.test(await frame.evaluate(() => location.hash))) failures.push(`[${label}] invalid set changed the county: ${await frame.evaluate(() => location.hash)}`);
+      // null = national
+      await page.evaluate(() => window.__send({ type: 'denguemap:set', county: null }));
+      await page.waitForFunction(() => window.__msgs.at(-1)?.type === 'denguemap:state' && window.__msgs.at(-1).county === null, null, { timeout: 15000 })
+        .catch(() => failures.push(`[${label}] set county=null did not clear the county`));
+      await viewReady(frame, 'map').catch(() => {});
+      if (/county=/.test(await frame.evaluate(() => location.hash))) failures.push(`[${label}] county still in hash after null`);
+
+      // c. the user changes county inside the iframe → the host hears about it; no height on map pages.
+      await mapReady(frame, label);
+      await frame.selectOption('select:has(option[value="67000"])', '67000');
+      await waitState(page, "m.county === '67000' && m.view === 'map'", label, 'state after the in-frame county change');
+      await frame.check('input.seg-input[value="all"]');
+      await waitState(page, "m.county === '67000' && m.caseType === 'all'", label, 'state after the in-frame type change');
+      if ((await heights(page)).length) failures.push(`[${label}] height sent on a map page`);
+
+      // Content page: view change reported, height sent (integer px), set applies to its county filter.
+      await frame.evaluate(() => { location.hash = '#/trends?embed=1&theme=light&lang=zh'; });
+      await viewReady(frame, 'trends').catch(() => failures.push(`[${label}] trends did not mount`));
+      await waitState(page, "m.view === 'trends'", label, 'state for #/trends');
+      await page.waitForFunction(() => window.__msgs.some((m) => m.type === 'denguemap:height'), null, { timeout: 8000 })
+        .catch(() => failures.push(`[${label}] no height message on #/trends`));
+      const hs = await heights(page);
+      if (hs.some((m) => !Number.isInteger(m.px) || m.px < 200)) failures.push(`[${label}] bad height messages: ${JSON.stringify(hs)}`);
+      await page.evaluate(() => window.__send({ type: 'denguemap:set', county: '64000' }));
+      await waitState(page, "m.view === 'trends' && m.county === '64000'", label, 'state after set on #/trends');
+      if (!(await frame.evaluate(() => window.__noReload === 1))) failures.push(`[${label}] the iframe reloaded`);
+      // A view without a county (imported): the set is acknowledged but ignored.
+      await frame.evaluate(() => { location.hash = '#/about?embed=1&theme=light&lang=zh'; });
+      await viewReady(frame, 'about').catch(() => {});
+      await waitState(page, "m.view === 'about'", label, 'state for #/about');
+      const nA = (await states(page)).length;
+      await page.evaluate(() => window.__send({ type: 'denguemap:set', county: '63000' }));
+      await page.waitForFunction((n) => window.__msgs.filter((m) => m.type === 'denguemap:state').length > n, nA, { timeout: 5000 }).catch(() => {});
+      const la = await lastState(page);
+      if (la?.view !== 'about' || la.county !== null || /county=/.test(await frame.evaluate(() => location.hash))) failures.push(`[${label}] set on #/about changed something: ${JSON.stringify(la)}`);
+      const other = await page.evaluate(() => window.__other);
+      if (other.length) failures.push(`[${label}] unexpected messages: ${JSON.stringify(other).slice(0, 200)}`);
+      await page.screenshot({ path: join(OUT, 'bridge-host.png') });
+      pages++;
+      await page.close();
+    } catch (e) {
+      failures.push(`[${label}] ${e.message}`);
+    }
+  }
+
+  // b. foreign host: its messages change nothing, and the map tells it nothing.
+  {
+    const label = 'bridge-foreign';
+    try {
+      const { page, frame } = await open(EVIL, label);
+      await page.evaluate(() => window.__send({ type: 'denguemap:set', county: '64000' }));
+      await page.waitForTimeout(1500);
+      const hash = await frame.evaluate(() => location.hash);
+      if (/county=/.test(hash)) failures.push(`[${label}] a foreign origin changed the county: ${hash}`);
+      await frame.selectOption('select:has(option[value="67000"])', '67000');
+      await page.waitForTimeout(800);
+      const got = await page.evaluate(() => [...window.__msgs, ...window.__other]);
+      if (got.length) failures.push(`[${label}] the map posted to a foreign host: ${JSON.stringify(got).slice(0, 200)}`);
+      pages++;
+      await page.close();
+    } catch (e) {
+      failures.push(`[${label}] ${e.message}`);
+    }
+  }
+  await ctx.close();
+  console.log('bridge pass done');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1233,6 +1390,7 @@ try {
     }
   }
   if (run('embed')) await embedPass();
+  if (run('bridge')) await bridgePass();
   if (run('cls')) await clsPass();
   // Static check: built HTML must not contain inline scripts.
   const ctx = await browser.newContext();
