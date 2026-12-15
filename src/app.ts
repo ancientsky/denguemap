@@ -1,5 +1,6 @@
 // Application shell: header/nav, hash routing, view lifecycle, shared map host, freshness indicator.
 import { fmtDate, fmtDateTime, fmtTsDate, getLang, langChanged, setLang, t, type MessageKey } from './i18n';
+import type { EmbedBridge } from './lib/bridge';
 import { getManifest, loadManifest } from './lib/data';
 import { $, clear, h } from './lib/dom';
 import { carryDiffers, getEmbedState, openFullHash, pickCarry, stripCarry } from './lib/embed';
@@ -59,6 +60,8 @@ export class App {
   /** The router hash last handled by onHash or written by setParams; differs from location.hash while a hashchange is pending. */
   private hash = '';
   private manifestP: Promise<Manifest | null>;
+  /** Embed only: postMessage sync with the host page (src/lib/bridge.ts, docs/embedding.md §3). */
+  private bridge: EmbedBridge | null = null;
 
   constructor(private readonly root: HTMLElement) {
     this.buildShell();
@@ -74,6 +77,18 @@ export class App {
         return null;
       },
     );
+    // Embed only, inside a frame: the bridge is its own small chunk, so the normal site never downloads it.
+    if (getEmbedState().embed && window.parent !== window) {
+      void import('./lib/bridge').then(({ EmbedBridge }) => {
+        this.bridge = new EmbedBridge({
+          current: () => ({ route: this.route, params: this.params }),
+          applyParams: (params) => this.applyHostParams(params),
+          contentEl: $('#main', this.root)!,
+        });
+        this.bridge.routeChanged(this.route);
+        this.bridge.notify();
+      }, (e: unknown) => console.warn(e));
+    }
     window.addEventListener('hashchange', () => this.onHash());
     langChanged.on(() => this.onLang());
     themeChanged.on(() => {
@@ -234,12 +249,25 @@ export class App {
       this.renderEmbedLink();
       if (this.view.update) this.view.update(params);
       else void this.mountView();
+      this.bridge?.notify();
       return;
     }
     this.route = route;
     this.params = params;
     this.renderEmbedLink();
     void this.mountView(true);
+    this.bridge?.notify();
+  }
+
+  /**
+   * View params from the host page (a validated county change, see src/lib/bridge.ts): rewrite the hash and run the
+   * same routing a changed URL gets, so the view, the shareable hash and the "open full version" link all follow.
+   * replaceState: no reload, no history entry in the host's back button.
+   */
+  private applyHostParams(params: Params): void {
+    const hash = buildHash(this.route, { ...this.carry, ...params });
+    if (hash !== location.hash) history.replaceState(history.state, '', hash);
+    this.onHash();
   }
 
   private async mountView(routeChanged = false): Promise<void> {
@@ -258,6 +286,7 @@ export class App {
     this.mapStage.hidden = !isMap;
     this.viewRoot.classList.toggle('view-page', !isMap);
     this.renderNavCurrent();
+    this.bridge?.routeChanged(this.route);
     if (isMap && this.host) this.host.resize();
     this.viewRoot.append(h('div', { class: 'view-loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('app.loading')));
     try {
@@ -300,6 +329,7 @@ export class App {
     const hash = buildHash(this.route, { ...this.carry, ...params });
     if (hash !== location.hash) history.replaceState(history.state, '', hash);
     this.hash = location.hash;
+    this.bridge?.notify();
   }
 
   // ------------------------------------------------------------------ map host
