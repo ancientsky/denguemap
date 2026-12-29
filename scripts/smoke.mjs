@@ -5,7 +5,7 @@
 //
 //   npm run build && npm run smoke
 //   SMOKE_ROUTES=map,trends SMOKE_LANGS=zh SMOKE_THEMES=dark SMOKE_DEVICES=mobile npm run smoke
-//   SMOKE_PASSES=embed npm run smoke      (matrix,interact,period,zoom,anim,perf,embed,bridge,cls,forecast,alerts — default: all)
+//   SMOKE_PASSES=embed npm run smoke      (matrix,interact,period,zoom,anim,perf,embed,bridge,cls,forecast,alerts,weather — default: all)
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -28,7 +28,7 @@ const DEVICES = {
   mobile: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 const DEVICE_NAMES = list('SMOKE_DEVICES', Object.keys(DEVICES));
-const PASSES = list('SMOKE_PASSES', ['matrix', 'interact', 'period', 'zoom', 'anim', 'perf', 'embed', 'bridge', 'cls', 'forecast', 'alerts']);
+const PASSES = list('SMOKE_PASSES', ['matrix', 'interact', 'period', 'zoom', 'anim', 'perf', 'embed', 'bridge', 'cls', 'forecast', 'alerts', 'weather']);
 const run = (name) => PASSES.includes(name);
 const ALLOWED = /tiles\.openfreemap\.org/;
 // The notices file is fetched after a view has mounted: leaving the page right away aborts it, which is harmless.
@@ -1312,6 +1312,82 @@ try {
   }
   // 防疫公告: the built alerts.json with its dates moved around today (the real notice expires), so the chip, the
   // dialog, the on-device location check and the clusters section are always exercised.
+  // Weather layer (town-forecast.json served from here: the real file may be missing or old): switch, metric, day and
+  // popup; the case popup of the Townships mode; an expired and a missing file.
+  if (run('weather')) {
+    const codes = JSON.parse(readFileSync(join(process.cwd(), 'dist/data/geo/admin.topo.json'), 'utf8')).objects.towns.geometries.map((g) => g.properties.code);
+    const day = (n) => new Date(Date.now() + 8 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
+    const file = (from) => ({ updated: new Date().toISOString(), days: [0, 1, 2, 3].map((n) => day(from + n)), wx: ['多雲', '陰短暫雨'],
+      towns: Object.fromEntries(codes.map((c, i) => [c, [0, 1, 2, 3].map((d) => [(i + d) % 2, 18 + ((i + d) % 16), 15, d === 3 ? null : ((i + d) % 11) * 10])])) });
+    for (const [lang, theme, device] of [['zh', 'light', 'desktop'], ['en', 'dark', 'desktop'], ['zh', 'light', 'mobile']]) {
+      const label = `weather ${lang}-${theme}-${device}`;
+      const ctx = await browser.newContext({ ...DEVICES[device], colorScheme: theme, reducedMotion: 'reduce' });
+      await ctx.addInitScript(([l, th]) => { try { localStorage.setItem('denguemap.lang', l); localStorage.setItem('denguemap.theme', th); } catch {} }, [lang, theme]);
+      await prepare(ctx);
+      let served = file(1);
+      await ctx.route(/\/data\/town-forecast\.json/, (r) => (served ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(served) }) : r.fulfill({ status: 404, body: 'not found' })));
+      const page = await ctx.newPage();
+      page.on('pageerror', (err) => failures.push(`[${label}] pageerror: ${err.message}`));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error' && served && !ALLOWED.test(msg.text()) && !ALLOWED.test(msg.location()?.url ?? '')) failures.push(`[${label}] console.error: ${msg.text()}`);
+      });
+      const rows = () => page.waitForSelector('.dm-popup .wx-table tbody tr', { timeout: 5000 }).then(() => page.$$eval('.dm-popup .wx-table tbody tr', (r) => r.length), () => 0);
+      const settle = async () => {
+        await page.evaluate(() => { delete document.body.dataset.mapIdle; });
+        await page.waitForFunction(() => document.body.dataset.mapIdle === '1', null, { timeout: 5000 }).catch(() => undefined);
+      };
+      try {
+        await page.goto(`${BASE}#/map?county=10015`); // 花蓮: large townships, no recent local cases in the way
+        await mapReady(page, label);
+        if (device === 'mobile') await page.click('.sheet-handle');
+        const sw = page.locator('.switch', { hasText: lang === 'zh' ? '未來三天天氣預報' : 'Three-day weather forecast' });
+        await sw.click();
+        await page.waitForSelector('.wx-controls .seg', { timeout: 10000 });
+        const segs = page.locator('.wx-controls fieldset');
+        if ((await segs.nth(1).locator('input').count()) !== 3) failures.push(`[${label}] expected three days`);
+        await segs.nth(0).locator('input[value="temp"]').check();
+        await segs.nth(1).locator('input[value="1"]').check();
+        if (!/wx=temp/.test(page.url()) || !/wd=1/.test(page.url())) failures.push(`[${label}] not in the URL: ${page.url()}`);
+        await segs.nth(0).locator('input[value="rain"]').check();
+        if (device === 'mobile') {
+          await page.screenshot({ path: join(OUT, 'weather-mobile-panel.png') });
+          await page.click('.sheet-handle');
+        }
+        await settle();
+        const box = await page.locator('.map canvas').boundingBox();
+        // county view: the middle of the area the panel leaves free
+        const at = device === 'mobile' ? [box.x + box.width / 2, box.y + box.height * 0.3] : [box.x + (box.width + 400) / 2, box.y + box.height / 2];
+        await page.mouse.click(...at);
+        if ((await rows()) !== 3) failures.push(`[${label}] township popup without a three-day table`);
+        await page.screenshot({ path: join(OUT, `weather-${lang}-${theme}-${device}.png`) });
+        if (device === 'desktop') {
+          await page.keyboard.press('Escape');
+          await page.locator('input.seg-input[value="towns"]').check();
+          await settle();
+          await page.mouse.click(...at);
+          if ((await rows()) !== 3) failures.push(`[${label}] Townships popup without the forecast`);
+          // the layer comes back from a shared link
+          await page.goto(`${BASE}#/about`);
+          await page.goto(`${BASE}#/map?wx=temp&wd=2`);
+          await mapReady(page, label);
+          await page.waitForSelector('.wx-controls input[value="temp"]:checked', { state: 'attached', timeout: 10000 }).catch(() => failures.push(`[${label}] shared link did not restore the layer`));
+          await settle();
+          await page.screenshot({ path: join(OUT, `weather-${lang}-${theme}-taiwan.png`) });
+          served = file(-9);
+          await page.reload();
+          await page.waitForFunction(() => /已過期|out of date/.test(document.querySelector('.panel-body')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => failures.push(`[${label}] old forecast not reported as expired`));
+          if (await page.$('.wx-controls .seg')) failures.push(`[${label}] day choice shown for an expired forecast`);
+          served = null;
+          await page.reload();
+          await page.waitForSelector('.panel-body .error-card', { timeout: 20000 }).catch(() => failures.push(`[${label}] missing forecast file gives no message`));
+        }
+      } catch (e) {
+        failures.push(`[${label}] ${e.message}`);
+      }
+      await ctx.close();
+    }
+    console.log('weather pass done');
+  }
   if (run('alerts')) {
     const label = 'alerts';
     const built = JSON.parse(readFileSync(join(process.cwd(), 'dist/data/alerts.json'), 'utf8'));

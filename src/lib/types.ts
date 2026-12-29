@@ -166,6 +166,22 @@ export interface Clusters {
   features: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon, ClusterProps>[];
 }
 
+/** One township's forecast for one day. */
+export interface TownDay {
+  /** CWA weather text of the daytime (Chinese); '' when not given */
+  text: string;
+  max: number;
+  min: number;
+  /** highest 12-hour rain probability (%); null when not given */
+  pop: number | null;
+}
+export interface TownForecast {
+  updated: string | null;
+  days: string[];
+  /** town code → one entry per day */
+  towns: Map<string, (TownDay | null)[]>;
+}
+
 /** [name, address, tel, lng, lat, hospID, countyCode] */
 export type Hospital = [string, string, string, number, number, string, string];
 export interface NS1 {

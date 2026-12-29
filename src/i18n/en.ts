@@ -214,7 +214,7 @@ export const en: Dictionary = {
 
   'about.title': 'About the data',
   'about.sourceH': 'Sources',
-  'about.source': 'Case locations, clusters, mosquito surveillance and imported-case data come from the Taiwan Centers for Disease Control (Ministry of Health and Welfare) “Dengue Map” (cdcdengue.azurewebsites.net) and Taiwan’s open-data platform. A scheduled job fetches, validates and converts them into static files.',
+  'about.source': 'Case locations, clusters, mosquito surveillance and imported-case data come from the Taiwan Centers for Disease Control (Ministry of Health and Welfare) “Dengue Map” (cdcdengue.azurewebsites.net) and Taiwan’s open-data platform. A scheduled job fetches, validates and converts them into static files. Township weather forecasts come from the Central Weather Administration open data platform.',
   'about.cadenceH': 'Update schedule',
   'about.cadence': 'Cases, clusters and imported data refresh about every hour; mosquito surveys weekly. If a fetch fails, the previous version is kept and flagged below.',
   'about.privacyH': 'Privacy',
@@ -280,6 +280,7 @@ export const en: Dictionary = {
   'map.color.recency': 'Days since onset',
   'map.color.type': 'Local · imported',
   'map.vector': 'Mosquito risk villages',
+  'map.weather': 'Three-day weather forecast',
   'map.alerts': 'Health bureau notices',
   'map.alertsNone': 'No health bureau notice is in force.',
   'map.alertsNote': 'Warning areas, places visited by cases and test stations; open the notice chip on the map for details.',

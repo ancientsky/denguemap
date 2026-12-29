@@ -30,6 +30,7 @@ import { casesShortfalls, keptYears } from '../lib/warnings';
 
 const L = {
   townsFill: 'dm-towns-fill', townsLine: 'dm-towns-line', heat: 'dm-heat', pts: 'dm-pts', focus: 'dm-county-focus',
+  wxFill: 'dm-wx-fill', wxLine: 'dm-wx-line',
   ns1: 'dm-ns1', ns1c: 'dm-ns1-c', mvFill: 'dm-mv-fill', mvLine: 'dm-mv-line', mvPts: 'dm-mv-pts', mvPtsNp: 'dm-mv-pts-np',
 };
 const S = { towns: 'dm-towns', cases: 'dm-cases', counties: 'dm-counties', ns1: 'dm-ns1', mvPoly: 'dm-mv-poly', mvPts: 'dm-mv-pts' };
@@ -42,6 +43,7 @@ const PRESET_LABEL: Record<PeriodPreset, MessageKey> = {
 };
 type Speed = keyof typeof SPEEDS;
 type VectorMod = typeof import('./vectorData');
+type WxMod = typeof import('./weatherLayer');
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 class CasesOverlay implements Overlay {
@@ -56,6 +58,8 @@ class CasesOverlay implements Overlay {
   showNs1 = false;
   vmod: VectorMod | null = null;
   vector: { polys: GeoJSON.FeatureCollection; pts: GeoJSON.FeatureCollection } | null = null;
+  /** Weather fill colours for the current theme (null = layer off or nothing to draw). */
+  wxFill: (() => ExpressionSpecification | null) | null = null;
   private unbind: (() => void)[] = [];
   private ctx: OverlayCtx | null = null;
   /** Town / county polygons sent to the map for the current style (see sendAdmin). */
@@ -74,6 +78,9 @@ class CasesOverlay implements Overlay {
       this.adminSent = false;
       map.addSource(S.towns, { type: 'geojson', data: EMPTY });
       map.addSource(S.counties, { type: 'geojson', data: EMPTY });
+      // Weather first (lowest). Transparent until switched on; hidden in towns mode, whose fill shows cases.
+      map.addLayer({ id: L.wxFill, type: 'fill', source: S.towns, layout: { visibility: 'none' }, paint: { 'fill-opacity': 0.62 } });
+      map.addLayer({ id: L.wxLine, type: 'line', source: S.towns, layout: { visibility: 'none' }, paint: { 'line-color': p.borderStrong, 'line-opacity': 0.4, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.3, 12, 1] } });
       map.addLayer({ id: L.townsFill, type: 'fill', source: S.towns, paint: { 'fill-color': this.fillExpr(), 'fill-opacity': 0.78 } });
       map.addLayer({ id: L.townsLine, type: 'line', source: S.towns, paint: { 'line-color': p.borderStrong, 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.3, 12, 1] } });
       map.addLayer({ id: L.focus, type: 'line', source: S.counties, filter: ['==', ['get', 'code'], this.county ?? ''], paint: { 'line-color': p.accent, 'line-width': 2.2 } });
@@ -104,7 +111,8 @@ class CasesOverlay implements Overlay {
     // (NS1 sits under the case markers: cases are the primary data)
     this.applyMode();
     this.applyTownState();
-    if (this.mode === 'towns' || this.county) this.sendAdmin();
+    this.applyWx();
+    if (this.mode === 'towns' || this.county || this.wxFill) this.sendAdmin();
     else if (this.admin) this.cancelIdle = whenIdle(() => this.sendAdmin());
     if (!this.unbind.length) {
       const missing = (e: { id: string }) => {
@@ -114,6 +122,12 @@ class CasesOverlay implements Overlay {
       };
       map.on('styleimagemissing', missing);
       this.unbind.push(() => map.off('styleimagemissing', missing));
+      // Click only: a hover popup would follow the pointer over the whole island. Anything drawn above answers first.
+      const wxClick = (e: MapLayerMouseEvent) => {
+        if (!map.queryRenderedFeatures(e.point).some((f) => f.layer.id.startsWith('dm-') && !/^dm-(wx-|county-focus)/.test(f.layer.id))) this.onPick(e, false, L.wxFill);
+      };
+      map.on('click', L.wxFill, wxClick);
+      this.unbind.push(() => map.off('click', L.wxFill, wxClick));
       for (const id of [L.pts, L.townsFill, L.ns1, L.ns1c, L.mvFill, L.mvPtsNp]) this.unbind.push(this.host.interactive(id, (e, hv) => this.onPick(e, hv, id)));
     }
   }
@@ -123,7 +137,7 @@ class CasesOverlay implements Overlay {
     this.cancelIdle = null;
     for (const u of this.unbind) u();
     this.unbind = [];
-    removeAll(map, [L.ns1, L.ns1c, L.pts, L.heat, L.mvPtsNp, L.mvLine, L.mvFill, L.focus, L.townsLine, L.townsFill], [S.ns1, S.cases, S.mvPts, S.mvPoly, S.counties, S.towns]);
+    removeAll(map, [L.ns1, L.ns1c, L.pts, L.heat, L.mvPtsNp, L.mvLine, L.mvFill, L.focus, L.townsLine, L.townsFill, L.wxLine, L.wxFill], [S.ns1, S.cases, S.mvPts, S.mvPoly, S.counties, S.towns]);
     this.ctx = null;
   }
 
@@ -161,6 +175,20 @@ class CasesOverlay implements Overlay {
     this.addVectorLayers();
     (m.getSource(S.mvPoly) as GeoJSONSource | undefined)?.setData(fc?.polys ?? EMPTY);
     (m.getSource(S.mvPts) as GeoJSONSource | undefined)?.setData(fc?.pts ?? EMPTY);
+  }
+
+  setWx(fill: (() => ExpressionSpecification | null) | null): void {
+    this.wxFill = fill;
+    if (fill) this.sendAdmin();
+    this.applyWx();
+  }
+
+  private applyWx(): void {
+    const m = this.map;
+    if (!m?.getLayer(L.wxFill)) return;
+    const fill = this.mode === 'towns' ? null : (this.wxFill?.() ?? null);
+    if (fill) m.setPaintProperty(L.wxFill, 'fill-color', fill);
+    for (const id of [L.wxFill, L.wxLine]) m.setLayoutProperty(id, 'visibility', fill ? 'visible' : 'none');
   }
 
   setColorMode(mode: ColorMode): void {
@@ -227,6 +255,7 @@ class CasesOverlay implements Overlay {
     if (mode === 'towns') this.sendAdmin();
     this.applyMode();
     this.applyTownState();
+    this.applyWx();
   }
 
   private applyMode(): void {
@@ -329,8 +358,12 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
       const n = agg?.byTown.get(code);
       content = h('div', { class: 'pop' }, h('p', { class: 'pop-title' }, townLabel(code)),
         h('dl', { class: 'pop-dl' }, h('dt', null, t('map.popupCases')), h('dd', null, t('common.cases', { n: fmtNum(n ? n[0] + n[1] : 0) })),
-          h('dt', null, t('map.range')), h('dd', null, fmtRange())));
+          h('dt', null, t('map.range')), h('dd', null, fmtRange())),
+        st.wx && wmod && wxBundle?.days.length ? wmod.wxTable(wxBundle, code) : null);
       host.showPopup(e.lngLat, content, hover);
+    } else if (layer === L.wxFill && wmod && wxBundle) {
+      const code = String(pr.code ?? '');
+      host.showPopup(e.lngLat, h('div', { class: 'pop' }, h('p', { class: 'pop-title' }, townLabel(code)), wmod.wxTable(wxBundle, code)));
     } else if (layer === L.ns1c) {
       const n = Number(pr.point_count) || 0;
       const coords = (f.geometry as GeoJSON.Point).coordinates as [number, number];
@@ -370,6 +403,8 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
   let ns1Data: NS1 | null = null;
   let vmod: VectorMod | null = null;
   let vecBundle: import('./vectorData').VectorBundle | null = null;
+  let wmod: WxMod | null = null;
+  let wxBundle: import('./weatherLayer').WxBundle | null = null;
   // Reference-date badge (old CDC map style): colours are "days from onset to this date". During playback
   // it is the playback date (today once playback reaches the latest data, as recencyRef defines).
   const badgeLabel = h('span', { class: 'date-badge-label' }, t('rec.ref'));
@@ -477,6 +512,7 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
     st = { ...st, mode: v };
     overlay?.setMode(v);
     syncTypeSwatches();
+    renderWxNote();
     renderLegend();
     renderBadge();
     commit();
@@ -499,6 +535,13 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
     void applyVector();
     commit();
   }, 'vector');
+  const wxNote = h('div', { class: 'hint' });
+  const wxSlot = h('div', { class: 'wx-controls' });
+  const wxToggle = toggle(t('map.weather'), st.wx !== null, (on) => {
+    st = { ...st, wx: on ? 'rain' : null };
+    void applyWx();
+    commit();
+  }, 'weather');
   // 防疫公告 layer switch: always present (no layout shift when the notices arrive), disabled while none is in force.
   const alNote = h('p', { class: 'hint' }, t('map.alertsNone'));
   const alToggle = toggle(t('map.alerts'), st.al, (on) => {
@@ -597,7 +640,7 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
   pnl.body.append(
     section(null, h('div', { class: 'field-row field-row-half' }, periodSel, countySel), yearRow, customRow, periodHint, emptyNote, typeSeg),
     section(t('map.range'), range.el, h('div', { class: 'play-row' }, playBtn, stopBtn, speedSel), h('p', { class: 'hint' }, t('map.playHint')), statusLine, warnBox),
-    section(null, modeSeg, colorSeg, mvToggle, mvNote, ns1Toggle, ns1Note, alToggle, alNote),
+    section(null, modeSeg, colorSeg, mvToggle, mvNote, wxToggle, wxSlot, wxNote, ns1Toggle, ns1Note, alToggle, alNote),
     section(t('common.legend'), legend, resultLine),
     section(t('map.topTowns'), topList),
     h('p', { class: 'privacy-note' }, icon('pin'), t('map.privacy')),
@@ -645,6 +688,7 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
       });
     }
     if (st.mv) for (const r of [3, 2, 1]) legend.append(legendItem(`var(--risk-${r})`, t(`vector.risk${r}` as 'vector.risk1'), 'square'));
+    if (st.wx && st.mode !== 'towns' && wmod && wxBundle) legend.append(...wmod.wxLegend(wxBundle, st.wx, st.wd));
     if (st.ns1) legend.append(h('li', { class: 'legend-item' }, h('span', { class: 'lg-ns1', 'aria-hidden': 'true' }), t('map.hospital')));
   }
 
@@ -774,6 +818,42 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
     renderLegend();
   }
 
+  function renderWxNote(): void {
+    if (st.wx && wmod && wxBundle) wxNote.textContent = wmod.wxNote(wxBundle, st.mode === 'towns');
+  }
+  async function applyWx(): Promise<void> {
+    clear(wxNote);
+    clear(wxSlot);
+    if (!st.wx) {
+      overlay?.setWx(null);
+      host?.hidePopup();
+      renderLegend();
+      return;
+    }
+    try {
+      wmod ??= await import('./weatherLayer');
+      wxBundle = await wmod.loadWx();
+    } catch (e) {
+      if (destroyed || !st.wx) return;
+      clear(wxNote);
+      wxNote.append(errorCard('', () => void applyWx(), e instanceof DataError ? e.file : 'town-forecast.json'));
+      return;
+    }
+    if (destroyed || !st.wx) return;
+    const mod = wmod, bundle = wxBundle;
+    const draw = () => {
+      overlay?.setWx(() => (st.wx ? mod.wxFill(bundle, st.wx, st.wd) : null));
+      renderLegend();
+    };
+    wxSlot.replaceChildren(...mod.wxControls(bundle, st.wx, st.wd, (wx, wd) => {
+      st = { ...st, wx, wd };
+      draw();
+      commit();
+    }));
+    renderWxNote();
+    draw();
+  }
+
   async function applyNs1(): Promise<void> {
     ns1Note.textContent = '';
     if (st.ns1 && !ns1Data) {
@@ -828,6 +908,7 @@ export default async function mapView(ctx: ViewContext): Promise<View> {
   });
   if (st.ns1) void applyNs1();
   if (st.mv) void applyVector();
+  if (st.wx) void applyWx();
   await loadPeriod();
 
   return {

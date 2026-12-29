@@ -212,7 +212,7 @@ export const zhHant = {
 
   'about.title': '資料說明',
   'about.sourceH': '資料來源',
-  'about.source': '病例點位、聚集警示、病媒蚊調查與境外移入資料取自衛生福利部疾病管制署「登革熱地圖」（cdcdengue.azurewebsites.net）與政府資料開放平臺，由本站以排程程式擷取、驗證後轉為靜態檔案。',
+  'about.source': '病例點位、聚集警示、病媒蚊調查與境外移入資料取自衛生福利部疾病管制署「登革熱地圖」（cdcdengue.azurewebsites.net）與政府資料開放平臺，由本站以排程程式擷取、驗證後轉為靜態檔案。鄉鎮市區天氣預報取自中央氣象署開放資料平臺。',
   'about.cadenceH': '更新頻率',
   'about.cadence': '病例、群聚與境外移入資料約每小時更新；病媒蚊調查每週更新。若某次擷取失敗，會暫用上一版資料並在此標示。',
   'about.privacyH': '隱私',
@@ -278,6 +278,7 @@ export const zhHant = {
   'map.color.recency': '發病距今',
   'map.color.type': '本土・境外',
   'map.vector': '蚊媒風險里別',
+  'map.weather': '未來三天天氣預報',
   'map.alerts': '衛生局防疫公告',
   'map.alertsNone': '目前沒有生效中的衛生局防疫公告。',
   'map.alertsNote': '警戒範圍、曾至地點與採檢站；點地圖上的公告提示看全文。',
