@@ -83,6 +83,17 @@
   --glow-core: #7c2d12;
   --world-land: #f4f6f9;
   --world-line: #aeb9c7;
+  /* weather forecast classes (one hue each, away from the red/orange of the cases); the lowest class recedes */
+  --wx-rain-0: #cce3fd;
+  --wx-rain-1: #9dc8f7;
+  --wx-rain-2: #519ced;
+  --wx-rain-3: #2370cd;
+  --wx-rain-4: #0f4a96;
+  --wx-temp-0: #e6e0fb;
+  --wx-temp-1: #c5b9f4;
+  --wx-temp-2: #9887ef;
+  --wx-temp-3: #6a4ce2;
+  --wx-temp-4: #43279f;
   color-scheme: light;
 }
 
@@ -151,6 +162,16 @@
   --glow-core: #fffbeb;
   --world-land: #1a2639;
   --world-line: #33445e;
+  --wx-rain-0: #1c3f6b;
+  --wx-rain-1: #2262ad;
+  --wx-rain-2: #338ced;
+  --wx-rain-3: #84b9f3;
+  --wx-rain-4: #cce3fd;
+  --wx-temp-0: #362a6b;
+  --wx-temp-1: #553fae;
+  --wx-temp-2: #7a63e6;
+  --wx-temp-3: #a99bf2;
+  --wx-temp-4: #dcd5fb;
   color-scheme: dark;
 }
 
@@ -579,6 +600,17 @@ body[data-layout="map"] .view > .view-loading { position: absolute; top: 16px; l
 .wk-row.is-sel > * { box-shadow: inset 0 2px 0 var(--text), inset 0 -2px 0 var(--text); font-weight: 750; }
 .wk-row.is-sel > :first-child { box-shadow: inset 2px 2px 0 var(--text), inset 0 -2px 0 var(--text); }
 .wk-row.is-sel > :last-child { box-shadow: inset -2px 2px 0 var(--text), inset 0 -2px 0 var(--text); }
+
+/* weather forecast layer */
+.wx-controls { display: flex; flex-direction: column; gap: 10px; }
+.wx-controls:empty { display: none; }
+.wx-table { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 12.5px; }
+.wx-table caption { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding-bottom: 2px; }
+.wx-table th, .wx-table td { padding: 4px 8px 4px 0; text-align: left; vertical-align: top; font-weight: 500; color: var(--text); border-top: 1px solid var(--border); }
+.wx-table thead th { font-size: 11.5px; font-weight: 650; color: var(--muted); border-top: 0; white-space: nowrap; }
+.wx-table tbody th, .wx-table .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wx-table .num { text-align: right; }
+.wx-table tr > :last-child { padding-right: 0; }
 
 /* ---------------------------------------------------------------- imported view */
 .date-badge-imported { background: var(--panel-solid); color: var(--text); border: 1px solid var(--border); }

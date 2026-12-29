@@ -2,6 +2,7 @@
 import { dateFromDoy, daysInYear, isISODate } from './dates';
 import { dataRange, defaultPreset, PERIOD_PRESETS, resolvePeriod, type Period, type PeriodCtx, type PeriodPreset } from './period';
 import type { Params } from './router';
+import type { WxMetric } from './townForecast';
 
 export type CaseType = 'local' | 'imported' | 'all';
 export const CASE_TYPES: readonly CaseType[] = ['local', 'imported', 'all'];
@@ -42,6 +43,10 @@ export interface MapParams {
   mv: boolean;
   /** health-bureau notices (防疫公告) layer: on unless al=0 */
   al: boolean;
+  /** township weather forecast layer: what it colours by, null = off */
+  wx: WxMetric | null;
+  /** forecast day, 0 = the first of the three */
+  wd: number;
 }
 export interface MapCtx extends PeriodCtx {
   counties: ReadonlySet<string>;
@@ -86,6 +91,8 @@ export function normalizeMapParams(raw: Params, ctx: MapCtx): MapParams {
     color: oneOf(raw.color, COLOR_BY, 'recency'),
     mv: raw.mv === '1',
     al: raw.al !== '0',
+    wx: raw.wx === 'rain' || raw.wx === 'temp' ? raw.wx : null,
+    wd: clampInt(raw.wd, 0, 2, 0),
   };
 }
 
@@ -108,6 +115,8 @@ export function serializeMapParams(p: MapParams, ctx: MapCtx): Params {
   if (p.color !== 'recency') out.color = p.color;
   if (p.mv) out.mv = '1';
   if (!p.al) out.al = '0';
+  if (p.wx) out.wx = p.wx;
+  if (p.wx && p.wd) out.wd = String(p.wd);
   return out;
 }
 

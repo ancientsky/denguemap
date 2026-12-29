@@ -145,6 +145,21 @@ const towns = topojson.feature(atlasTowns, atlasTowns.objects.towns).features.ma
   ...f, code: f.properties.TOWNCODE, county: f.properties.COUNTYCODE, zh: zhNorm(f.properties.TOWNNAME),
 }));
 const townByCode = new Map(towns.map((t) => [t.code, t]));
+
+// ---------- town-forecast.json ----------
+// Its own arithmetic instead of rand(): the PRNG sequence of the files below must not move.
+{
+  const wx = ['多雲', '晴時多雲', '陰短暫雨'];
+  out('town-forecast.json', {
+    updated: `${TODAY}T03:30:00Z`,
+    days: [0, 1, 2, 3].map((n) => addDays(TODAY, n)),
+    wx,
+    towns: Object.fromEntries(towns.map((t) => t.code).sort().map((code, i) => [code, [0, 1, 2, 3].map((d) => {
+      const pop = ((i * 7 + d * 3) % 11) * 10, max = 18 + ((i * 5 + d * 2) % 17);
+      return [pop >= 50 ? 2 : pop >= 20 ? 0 : 1, max, max - 6, d === 3 ? null : pop];
+    })])),
+  });
+}
 const townsOf = (county) => towns.filter((t) => t.county === county);
 const findTown = (county, zh) => towns.find((t) => t.county === county && t.zh === zh);
 

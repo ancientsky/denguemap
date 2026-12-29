@@ -302,6 +302,20 @@ export function validateFileShape(path, text) {
       if (!isDate(s.daily?.start) || !Array.isArray(s.daily.t) || s.daily.t.length !== s.daily.r?.length || !s.daily.t.every((/** @type {unknown} */ v) => okVal(v, -200, 450)) || !s.daily.r.every((/** @type {unknown} */ v) => okVal(v, 0, 1000))) err(`${id}: bad daily window`);
     }
     for (const [c, id] of Object.entries(j.county ?? {})) if (!/^\d{5}$/.test(c) || !(String(id) in (j.series ?? {}))) err('bad county map');
+  } else if (path === 'town-forecast.json') {
+    if (typeof j.updated !== 'string' || Number.isNaN(Date.parse(j.updated))) err('bad updated');
+    if (!Array.isArray(j.days) || !j.days.length || j.days.length > 4 || !j.days.every(isDate) || j.days.some((/** @type {string} */ d, /** @type {number} */ i) => i > 0 && d <= j.days[i - 1])) err('bad days');
+    if (!Array.isArray(j.wx) || j.wx.some((/** @type {unknown} */ s) => typeof s !== 'string' || !s || s.length > 30)) err('bad wx');
+    const ok = (/** @type {unknown} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => isInt(v) && Number(v) >= lo && Number(v) <= hi;
+    const entries = Object.entries(j.towns ?? {});
+    if (!entries.length) err('no towns');
+    for (const [code, list] of entries) {
+      if (!/^\d{8}$/.test(code) || !Array.isArray(list) || list.length !== j.days.length) err(`bad town ${code}`);
+      for (const e of /** @type {any[]} */ (list)) {
+        if (e === null) continue;
+        if (!Array.isArray(e) || e.length !== 4 || (e[0] !== null && !ok(e[0], 0, j.wx.length - 1)) || !ok(e[1], -20, 45) || !ok(e[2], -20, 45) || (e[3] !== null && !ok(e[3], 0, 100))) err(`${code}: bad day`);
+      }
+    }
   } else if (path.endsWith('.topo.json')) {
     if (j.type !== 'Topology' || typeof j.objects !== 'object' || !Array.isArray(j.arcs)) err('not a topology');
   } else {

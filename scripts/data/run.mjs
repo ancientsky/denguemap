@@ -11,7 +11,7 @@
  *      DATA_ALLOW_SHRINK=1 (skip the case-count shrink guard),
  *      DATA_FULL=1 (full verify: also fetch the frozen years; they are replaced only if not lower than committed),
  *      DATA_TODAY=YYYY-MM-DD (simulate another Taiwan calendar day, e.g. a year rollover; tests / debugging only),
- *      CWA_KEY (CWA open-data key; without it weather.json is left as is), DATA_WEATHER_HISTORY=1 (re-fetch the
+ *      CWA_KEY (CWA open-data key; without it weather.json and town-forecast.json are left as is), DATA_WEATHER_HISTORY=1 (re-fetch the
  *      2001→ weather history; it is fetched automatically when weather.json has none).
  */
 import { appendFile } from 'node:fs/promises';
@@ -29,6 +29,7 @@ import { buildClustersSource, recentLocalPoints } from './sources/clusters.mjs';
 import { buildImportedSource } from './sources/imported.mjs';
 import { buildNs1Source } from './sources/ns1.mjs';
 import { buildNoticesSource, recentCountriesFromImportedJson } from './sources/notices.mjs';
+import { buildTownForecastSource } from './sources/townForecast.mjs';
 import { buildTravelSource } from './sources/travel.mjs';
 import { buildVectorSource } from './sources/vector.mjs';
 import { buildWeatherSource } from './sources/weather.mjs';
@@ -232,7 +233,16 @@ export async function run(options = {}) {
     backoffMs: options.backoffMs,
   })) : null;
 
-  const settled = await Promise.all([casesP, importedP, noticesP, clustersP, vectorP, ns1P, adminP, travelP, worldP, weatherP]);
+  // Township forecast layer of the map: optional like weather (the layer itself shows how old it is).
+  const townForecastP = wanted('townForecast') ? guarded('townForecast', async (ctx) => buildTownForecastSource(ctx, {
+    key: options.cwaKey ?? process.env.CWA_KEY,
+    committed: await readJson(outDir, 'town-forecast.json'),
+    now,
+    fetchImpl: options.fetchImpl,
+    backoffMs: options.backoffMs,
+  })) : null;
+
+  const settled = await Promise.all([casesP, importedP, noticesP, clustersP, vectorP, ns1P, adminP, travelP, worldP, weatherP, townForecastP]);
   /** @type {Record<string, SourceResult>} */
   const results = {};
   for (const r of settled) if (r) results[r.name] = r;

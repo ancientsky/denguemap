@@ -18,7 +18,7 @@
 import { daysFromIso, isoFromDays, parseYmd, roundTo, toJson } from '../util.mjs';
 
 export const WEEK0 = '2001-01-01';
-const CWA_BASE = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/';
+export const CWA_BASE = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/';
 const POWER_BASE = 'https://power.larc.nasa.gov/api/temporal/daily/point';
 const MAX_BYTES = 8 * 1024 * 1024;
 const DAILY_KEEP = 60;
@@ -50,7 +50,7 @@ export const COUNTY_STATION = /** @type {const} */ ({
 });
 
 /** @param {unknown} v */
-function num(v) {
+export function num(v) {
   if (v === 'T') return 0; // trace rainfall
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   return Number.isFinite(n) && n > -90 ? n : null; // CWA uses -99.x / 'X' for missing
@@ -60,11 +60,11 @@ function num(v) {
  * @param {typeof fetch} fetchImpl @param {string} url @param {Record<string,string>} headers
  * @param {(m:string)=>void} log @param {string} tag
  */
-async function getJson(fetchImpl, url, headers, log, tag, attempts = 3, backoffMs = 3000) {
+export async function getJson(fetchImpl, url, headers, log, tag, attempts = 3, backoffMs = 3000, timeoutMs = 60_000) {
   let last = /** @type {unknown} */ (null);
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetchImpl(url, { headers: { Accept: 'application/json', ...headers }, redirect: 'error', signal: AbortSignal.timeout(60_000) });
+      const res = await fetchImpl(url, { headers: { Accept: 'application/json', ...headers }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
       const text = await res.text();
       if (text.length > MAX_BYTES) throw new Error(`${tag}: response too large`);
       if (!res.ok) throw new Error(`${tag}: HTTP ${res.status}`);

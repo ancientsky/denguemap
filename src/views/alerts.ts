@@ -119,7 +119,7 @@ export class AlertLayers {
     if (!pr || !a) return;
     // A warning area is a backdrop: where the view's own features (cases, mosquito villages, clinics…) are under
     // the pointer, their popup wins. Markers (stations, places) are deliberate targets and always answer.
-    if (pr.kind === undefined && this.map?.queryRenderedFeatures(e.point).some((f) => f.layer.id.startsWith('dm-') && !f.layer.id.startsWith('dm-al-'))) return;
+    if (pr.kind === undefined && this.map?.queryRenderedFeatures(e.point).some((f) => f.layer.id.startsWith('dm-') && !/^dm-(al|wx)-/.test(f.layer.id))) return;
     let body: HTMLElement;
     if (pr.kind === 'station') {
       const s = a.screeningStations[Number(pr.j)];
@@ -148,7 +148,8 @@ export function withAlerts(base: Overlay, layers: AlertLayers): Overlay {
     install(ctx) {
       const before = new Set(ctx.map.getStyle().layers.map((l) => l.id));
       base.install(ctx);
-      layers.install(ctx, ctx.map.getStyle().layers.find((l) => !before.has(l.id))?.id);
+      // the weather colours are a backdrop for everything else, the warning areas included
+      layers.install(ctx, ctx.map.getStyle().layers.find((l) => !before.has(l.id) && !l.id.startsWith('dm-wx-'))?.id);
     },
     uninstall(map) {
       layers.uninstall(map);

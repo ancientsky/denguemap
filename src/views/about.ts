@@ -35,6 +35,7 @@ export default async function aboutView(ctx: ViewContext): Promise<View> {
         h('li', null, linkWithIcon('https://cdcdengue.azurewebsites.net/', t('about.oldSite'))),
         h('li', null, linkWithIcon('https://www.cdc.gov.tw/Category/List/f5Ef_aQRbEKr5hJ51YgIWw', t('about.cdcLink'))),
         h('li', null, linkWithIcon('https://data.gov.tw/', 'data.gov.tw')),
+        h('li', null, linkWithIcon('https://opendata.cwa.gov.tw/', 'opendata.cwa.gov.tw')),
         h('li', null, linkWithIcon('https://ancientsky.github.io/safetravel/', 'SafeTravel TW'))),
       h('p', { class: 'card-note' }, t('about.safetravel')),
       h('p', { class: 'card-note' }, t('about.preventionNote')),

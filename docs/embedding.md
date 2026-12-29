@@ -53,6 +53,8 @@ https://ancientsky.github.io/denguemap/?embed=1&lang=zh#/map?p=custom&start=2025
 | | `color` | `recency`（距發病日）、`type`（本土／境外） | `recency` |
 | | `ns1` | `1` 顯示 NS1 快篩院所 | 關 |
 | | `mv` | `1` 顯示病媒蚊風險村里 | 關 |
+| | `wx` | 未來三天鄉鎮天氣預報底色：`rain`（降雨機率）、`temp`（最高氣溫） | 關 |
+| | `wd` | 搭配 `wx`：預報第幾天，`0`–`2` | `0` |
 | `#/vector` | `week` | `0`（最新）至 `4`（前 4 週） | `0` |
 | | `county` | 同上 | 全國 |
 | | `cases` | `1` 疊加近 30 天病例 | 關 |
