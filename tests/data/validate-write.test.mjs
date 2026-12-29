@@ -121,8 +121,9 @@ describe('manifest + writes', () => {
       expect(await writeIfChanged(dir, 'cases/2026.json', '{"a":1}')).toBe(false);
       expect(await writeIfChanged(dir, 'cases/2026.json', '{"a":2}')).toBe(true);
       await writeFile(join(dir, 'README.txt'), 'x');
+      await writeFile(join(dir, 'town-forecast.json'), '{}'); // hashed, so browsers refetch it when it changes
       const h = await hashFiles(dir);
-      expect(Object.keys(h)).toEqual(['cases/2026.json']);
+      expect(Object.keys(h)).toEqual(['cases/2026.json', 'town-forecast.json']);
       expect(h['cases/2026.json']).toMatch(/^[0-9a-f]{8}$/);
       expect(await readFile(join(dir, 'cases/2026.json'), 'utf8')).toBe('{"a":2}');
     } finally { await rm(dir, { recursive: true, force: true }); }
